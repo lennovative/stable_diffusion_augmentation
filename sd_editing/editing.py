@@ -62,6 +62,7 @@ def reconstruct_ddim_with_attention_restoration(
     base_mask_source="attention",   # "attention" | "sam"
     source_image=None,              # PIL image required when base_mask_source="sam"
     grounded_sam=None,              # dict from sam_mask.load_grounded_sam()
+    external_mask=None,             # [1,1,H,W] subject mask at latent size; overrides base_mask_source
 
     # transmission controls
     use_inversion_attention_transmission=True,
@@ -187,11 +188,15 @@ def reconstruct_ddim_with_attention_restoration(
 
     want_transmission = use_inversion_attention_transmission or use_reconstruction_attention_transmission
     have_sam = base_mask_source == "sam" and grounded_sam is not None and source_image is not None
-    need_base_mask = want_transmission and (have_inv_attention or have_sam)
+    have_external = external_mask is not None
+    need_base_mask = want_transmission and (have_inv_attention or have_sam or have_external)
 
     if need_base_mask:
-        if have_sam:
-            sam_bin = grounded_sam_mask(source_image, tokens, grounded_sam, latent_spatial)
+        if have_external or have_sam:
+            if have_external:
+                sam_bin = external_mask
+            else:
+                sam_bin = grounded_sam_mask(source_image, tokens, grounded_sam, latent_spatial)
             main_mask = _cast(sam_bin)
             if base_mask_erode_radius > 0:
                 main_mask = _cast(keep_largest_component(erode_mask(main_mask, radius=base_mask_erode_radius)))
@@ -224,7 +229,7 @@ def reconstruct_ddim_with_attention_restoration(
         main_mask_bin = _cast(main_mask_bin)
         main_mask = _cast(main_mask)
 
-        if want_transmission and not have_inv_attention and not have_sam:
+        if want_transmission and not have_inv_attention and not have_sam and not have_external:
             print("[WARN] Transmission requested but no attention maps and no SAM predictor. Disabling.")
 
     # ── initial noise injection ───────────────────────────────────────────────
